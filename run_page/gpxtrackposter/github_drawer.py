@@ -1,7 +1,7 @@
-import argparse
 import calendar
 import datetime
 import locale
+import argparse
 
 import svgwrite
 
@@ -86,7 +86,7 @@ class GithubDrawer(TracksDrawer):
                     ]
                 ]
                 # support windows or others doesn't support locale Name, by Hard code
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 print(str(e))
                 month_names = [
                     "Jan",
@@ -102,6 +102,9 @@ class GithubDrawer(TracksDrawer):
                     "Nov",
                     "Dec",
                 ]
+            km_or_mi = "mi"
+            if self.poster.units == "metric":
+                km_or_mi = "km"
             dr.add(
                 dr.text(
                     f"{year}",
@@ -114,7 +117,7 @@ class GithubDrawer(TracksDrawer):
 
             dr.add(
                 dr.text(
-                    f"{year_length} {self.poster.u()}",
+                    f"{year_length} {km_or_mi}",
                     insert=(offset.tuple()[0] + 165, offset.tuple()[1] + 5),
                     fill=self.poster.colors["text"],
                     dominant_baseline="hanging",
@@ -157,16 +160,16 @@ class GithubDrawer(TracksDrawer):
                         length = sum([t.length for t in tracks])
                         distance1 = self.poster.special_distance["special_distance"]
                         distance2 = self.poster.special_distance["special_distance2"]
-                        has_special = distance1 < self.poster.m2u(length) < distance2
+                        has_special = distance1 < length / 1000 < distance2
                         color = self.color(
                             self.poster.length_range_by_date, length, has_special
                         )
-                        if self.poster.m2u(length) >= distance2:
+                        if length / 1000 >= distance2:
                             color = self.poster.colors.get(
                                 "special2"
                             ) or self.poster.colors.get("special")
                         str_length = format_float(self.poster.m2u(length))
-                        date_title = f"{date_title} {str_length} {self.poster.u()}"
+                        date_title = f"{date_title} {str_length} {km_or_mi}"
 
                     rect = dr.rect((rect_x, rect_y), dom, fill=color)
                     rect.set_desc(title=date_title)

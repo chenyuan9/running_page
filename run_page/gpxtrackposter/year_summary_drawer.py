@@ -28,8 +28,7 @@ class YearSummaryDrawer(TracksDrawer):
 
     def fetch_args(self, args):
         if args.type == "year_summary":
-            now_year = datetime.datetime.now().year
-            self.year = args.summary_year or now_year
+            self.year = args.summary_year or datetime.datetime.now().year
 
     def draw(self, dr: svgwrite.Drawing, size: XY, offset: XY):
         """Draw the year summary poster"""
@@ -144,7 +143,7 @@ class YearSummaryDrawer(TracksDrawer):
 
         # Stats with separate value and unit for better layout
         stat_items = [
-            ("Distance", f"{int(stats['total_distance'])}", self.poster.u()),
+            ("Distance", f"{int(stats['total_distance'])}", "km"),
             ("Runs", f"{stats['total_runs']}", ""),
             ("Avg Pace", stats["avg_pace"], ""),
             ("Streak", f"{stats['streak']}", "d"),
@@ -266,7 +265,8 @@ class YearSummaryDrawer(TracksDrawer):
         for t in tracks:
             dist_km = t.length / 1000
             # Track longest run
-            longest_run_m = max(longest_run_m, t.length)
+            if t.length > longest_run_m:
+                longest_run_m = t.length
 
             # Count race distances
             if dist_km >= 42.0:
@@ -283,20 +283,21 @@ class YearSummaryDrawer(TracksDrawer):
                     total_time_s += moving_time.total_seconds()
                 else:
                     total_time_s += float(moving_time)
-            elif isinstance(t.end_time, datetime.datetime) and isinstance(
-                t.start_time, datetime.datetime
-            ):
-                total_time_s += (t.end_time - t.start_time).total_seconds()
+            elif t.end_time and t.start_time:
+                if isinstance(t.end_time, datetime.datetime) and isinstance(
+                    t.start_time, datetime.datetime
+                ):
+                    total_time_s += (t.end_time - t.start_time).total_seconds()
 
-        stats["total_distance"] = self.poster.m2u(total_distance_m)
+        stats["total_distance"] = total_distance_m / 1000
         stats["total_time"] = total_time_s
-        stats["longest_run"] = self.poster.m2u(longest_run_m)
+        stats["longest_run"] = longest_run_m / 1000
 
-        # Calculate average pace (min per Unit)
+        # Calculate average pace (min/km)
         if total_distance_m > 0 and total_time_s > 0:
-            pace_s_per_unit = total_time_s / self.poster.m2u(total_distance_m)
-            pace_min = int(pace_s_per_unit // 60)
-            pace_sec = int(pace_s_per_unit % 60)
+            pace_s_per_km = total_time_s / (total_distance_m / 1000)
+            pace_min = int(pace_s_per_km // 60)
+            pace_sec = int(pace_s_per_km % 60)
             stats["avg_pace"] = f"{pace_min}'{pace_sec:02d}\""
 
         # Calculate streak (consecutive days)
@@ -310,7 +311,7 @@ class YearSummaryDrawer(TracksDrawer):
             return 0
 
         # Get unique dates
-        dates = sorted({t.start_time_local.date() for t in tracks})
+        dates = sorted(set(t.start_time_local.date() for t in tracks))
         if not dates:
             return 0
 
@@ -350,7 +351,7 @@ class YearSummaryDrawer(TracksDrawer):
         for t in tracks:
             month = t.start_time_local.month
             day = t.start_time_local.day
-            month_data[month][day] += self.poster.m2u(t.length)
+            month_data[month][day] += t.length / 1000  # km
 
         # Grid parameters - 12 columns (months), 31 rows (days)
         cols = 12  # months
@@ -401,7 +402,7 @@ class YearSummaryDrawer(TracksDrawer):
                 circle = dr.circle(center=(cx, cy), r=radius, fill=color)
                 title = f"{self.year}-{month:02d}-{day:02d}"
                 if dist > 0:
-                    title += f": {int(dist) if dist >= 1 else round(dist, 1)} {self.poster.u()}"
+                    title += f": {int(dist) if dist >= 1 else round(dist, 1)} km"
                 circle.set_desc(title=title)
                 dr.add(circle)
 

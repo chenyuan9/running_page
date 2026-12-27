@@ -5,17 +5,15 @@ import sys
 import arrow
 import stravalib
 from gpxtrackposter import track_loader
-from polyline_processor import filter_out
 from sqlalchemy import func
-from synced_data_file_logger import save_synced_data_file_list
+
+from polyline_processor import filter_out
 
 from .db import Activity, init_db, update_or_create_activity
-from .hae import filter_route, route_policy, saved_route_policies
 
-IGNORE_BEFORE_SAVING = os.getenv(
-    "IGNORE_BEFORE_SAVING",
-    False,  # noqa: PLW1508
-)
+from synced_data_file_logger import save_synced_data_file_list
+
+IGNORE_BEFORE_SAVING = os.getenv("IGNORE_BEFORE_SAVING", False)
 
 
 class Generator:
@@ -55,7 +53,7 @@ class Generator:
 
         print("Start syncing")
         if force:
-            filters = {"before": datetime.datetime.now(datetime.UTC)}
+            filters = {"before": datetime.datetime.now(datetime.timezone.utc)}
         else:
             last_activity = self.session.query(func.max(Activity.start_date)).scalar()
             if last_activity:
@@ -63,15 +61,16 @@ class Generator:
                 last_activity_date = last_activity_date.shift(days=-7)
                 filters = {"after": last_activity_date.datetime}
             else:
-                filters = {"before": datetime.datetime.now(datetime.UTC)}
+                filters = {"before": datetime.datetime.now(datetime.timezone.utc)}
 
         for activity in self.client.get_activities(**filters):
             if self.only_run and activity.type != "Run":
                 continue
-            if IGNORE_BEFORE_SAVING and activity.map and activity.map.summary_polyline:
-                activity.map.summary_polyline = filter_out(
-                    activity.map.summary_polyline
-                )
+            if IGNORE_BEFORE_SAVING:
+                if activity.map and activity.map.summary_polyline:
+                    activity.map.summary_polyline = filter_out(
+                        activity.map.summary_polyline
+                    )
             #  strava use total_elevation_gain as elevation_gain
             activity.elevation_gain = activity.total_elevation_gain
             activity.subtype = activity.type
@@ -83,7 +82,7 @@ class Generator:
             sys.stdout.flush()
         self.session.commit()
 
-    def sync_from_data_dir(self, data_dir, file_suffix="gpx", activity_title_dict=None):
+    def sync_from_data_dir(self, data_dir, file_suffix="gpx", activity_title_dict={}):
         loader = track_loader.TrackLoader()
         tracks = loader.load_tracks(
             data_dir, file_suffix=file_suffix, activity_title_dict=activity_title_dict
@@ -137,8 +136,6 @@ class Generator:
         activities = query.order_by(Activity.start_date_local)
         activity_list = []
 
-        hae_policies = saved_route_policies(self.session)
-        current_policy = route_policy()
         streak = 0
         last_date = None
         for activity in activities:
@@ -157,28 +154,19 @@ class Generator:
                 streak = 1
             activity.streak = streak  # type: ignore
             last_date = date
-            exported_activity = activity.to_dict()
-            if activity.run_id in hae_policies:
-                if hae_policies[activity.run_id] != current_policy:
-                    exported_activity["summary_polyline"] = filter_route(
-                        exported_activity["summary_polyline"]
-                    )
-            elif not IGNORE_BEFORE_SAVING:
-                exported_activity["summary_polyline"] = filter_out(
-                    exported_activity["summary_polyline"]
-                )
-            activity_list.append(exported_activity)
+            if not IGNORE_BEFORE_SAVING:
+                activity.summary_polyline = filter_out(activity.summary_polyline)  # type: ignore
+            activity_list.append(activity.to_dict())
 
-        self.session.commit()
         return activity_list
 
     def get_old_tracks_ids(self):
         try:
             activities = self.session.query(Activity).all()
             return [str(a.run_id) for a in activities]
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             # pass the error
-            print(f"something wrong with {e!s}")
+            print(f"something wrong with {str(e)}")
             return []
 
     def get_old_tracks_dates(self):
@@ -189,7 +177,7 @@ class Generator:
                 .all()
             )
             return [str(a.start_date_local) for a in activities]
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             # pass the error
-            print(f"something wrong with {e!s}")
+            print(f"something wrong with {str(e)}")
             return []
